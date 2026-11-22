@@ -44,3 +44,4 @@ next-env.d.ts
 # e2e artefacts
 /e2e-screenshots
 server.log
+/eval-results

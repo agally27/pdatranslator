@@ -13,7 +13,8 @@
     "test:quality": "vitest run tests/quality",
     "test:e2e": "node tests/e2e/smoke.mjs",
     "seed:knowledge": "tsx scripts/seed-knowledge.ts",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run build"
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "eval": "tsx scripts/evaluate.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.7.0",

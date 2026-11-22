@@ -9,6 +9,7 @@ npm test                # all Vitest suites
 npm run test:quality    # translation quality scenarios only
 npm run test:watch
 npm run check           # lint + typecheck + test + production build
+npm run eval -- --demo  # quality evaluation (see "Live evaluation")
 ```
 
 End-to-end (Playwright, against a running server in demo mode):
@@ -72,12 +73,39 @@ It runs against the **demo engine**, so it verifies that the pipeline, guard-rai
 
 ### Live evaluation (recommended before launch)
 
-Not automated here because it needs credentials and costs money. Suggested approach:
+`npm run eval` runs the same 122 scenarios through the full pipeline with the **configured AI provider** and scores every result.
 
-1. Set `ANTHROPIC_API_KEY` (or OpenAI) in a local shell.
-2. Write a small script that imports `SCENARIOS`, calls `runTranslationPipeline(getAIProvider(), …)` for each, and records pass rates per check, regeneration counts and latency.
-3. Have at least one person with PDA expertise and one parent review a sample of outputs by hand, especially the safety and medical scenarios.
-4. Add any failures as new scenarios or lint patterns.
+```bash
+npm run eval -- --demo                      # free dry run with the demo engine
+npm run eval -- --limit 10                  # shows the plan and estimated calls; sends nothing
+npm run eval -- --limit 10 --yes            # live run on 10 scenarios
+npm run eval -- --category safety,medical --yes
+npm run eval -- --yes                       # live run on all 122
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--demo` | Use the built-in demo engine (no key, no cost) |
+| `--yes` | Required for a live run, because live runs cost money |
+| `--limit <n>` | Only the first n selected scenarios |
+| `--category <a,b>` | Only these categories |
+| `--ids <a,b>` | Only these scenario ids |
+| `--concurrency <n>` | Scenarios in parallel (default 2; lower it if you hit rate limits) |
+| `--out <dir>` | Output folder (default `eval-results/<timestamp>-<provider>/`, git-ignored) |
+
+Keys are read from the environment or from `.env.local`. A live run makes about 4 model calls per scenario, more when alternatives are regenerated. Try `--limit 10` first and check the token totals before running all 122.
+
+**Outputs**
+
+- `summary.md` – pass rates for every check, results by category and by approach, latency (median, 90th percentile, slowest), AI calls, token totals, and the reasons each failing scenario failed.
+- `review.csv` – one row per alternative, with empty columns for a person to rate how well it keeps the intention, how much less pressure it carries, how natural it sounds, and whether it is safe. Open it in Excel, Google Sheets or Numbers.
+- `report.json` – everything, for further analysis.
+
+**Hard and soft checks.** A scenario passes only if every *hard* check passes: six distinct approaches, none repeating the original, all validated by the pipeline, a clean independent demand lint, natural wording, minimal language of 12 words or fewer, no promised outcomes, and safety scenarios recognised. *Soft* checks are reported but don't fail a scenario, because a live model may reasonably label things differently: expected demand types found, demand level at least the expected minimum, no false safety flag, and no regeneration needed.
+
+**Baseline.** The demo engine passes 122 of 122 and regenerates 26 alternatives along the way (about 4.4 calls per scenario). Compare live runs against this.
+
+**Then involve people.** Have at least one person with PDA expertise and one parent rate a sample in `review.csv`, especially the safety and medical scenarios. Turn anything they flag into a new scenario or lint pattern.
 
 ## Not covered by automated tests
 

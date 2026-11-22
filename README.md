@@ -95,13 +95,16 @@ npm run typecheck
 npm test                 # unit, API, security and quality suites
 npm run test:quality     # the 122-scenario translation quality suite only
 npm run check            # lint + typecheck + tests + production build
+npm run eval -- --demo   # quality report; add --yes (and a key) to evaluate the live model
 
 # End-to-end (needs a running server)
 npm run build && npm run start -- -p 3100 &
 BASE_URL=http://localhost:3100 npm run test:e2e
 ```
 
-See [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md).
+GitHub Actions runs lint, typecheck, tests, the build and the end-to-end test on every pull request.
+
+To evaluate the live model once a key is set: `npm run eval -- --limit 10` shows the plan, and adding `--yes` runs it. See [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md).
 
 ## Deploy to Vercel
 
