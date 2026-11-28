@@ -35,6 +35,7 @@ In demo mode none of these receive anything: data stays in the browser and respo
 - Supabase Auth; sessions in secure cookies refreshed by `proxy.ts`.
 - Protected API routes verify the session server-side (`getUser()`), not just the cookie's presence.
 - Row Level Security on every table with owner-only policies, plus triggers that block cross-user references. See DATABASE_SPEC.md.
+- Explicit table grants: `anon` can read only the knowledge base; this does not depend on Supabase's automatic-grant project setting. Tested with two users on real PostgreSQL in CI.
 - Sign-in errors do not reveal whether an email is registered; password reset always returns the same message.
 
 **Secrets**
@@ -66,7 +67,7 @@ In demo mode none of these receive anything: data stays in the browser and respo
 - **CSP allows inline scripts and styles**, which Next.js needs without a nonce set-up. A nonce-based policy would be stricter.
 - **Demo data mode with a live AI key has no authentication** in front of the AI endpoints (there are no accounts to check), so anyone who can reach the site can spend the key within the rate limit. Configure Supabase before exposing a live key publicly.
 - **Demo mode stores data unencrypted in `localStorage`** on the device.
-- **The Supabase and live-AI paths have not been exercised against real services** in this build (no credentials were available). They are covered by unit tests with mocked clients only.
+- **The Supabase and live-AI paths have not been exercised against real services** in this build (no credentials were available). The database schema, grants and RLS policies are tested on real PostgreSQL (`npm run test:db`, also in CI); the app's Supabase client and Supabase Auth are covered only by unit tests with mocked clients.
 - There is no multi-factor authentication, audit log or automated retention schedule yet.
 
 ## Operator checklist before launch

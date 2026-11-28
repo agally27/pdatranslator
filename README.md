@@ -64,7 +64,7 @@ Optional: `AI_EFFORT`, `AI_TIMEOUT_MS`, `KNOWLEDGE_RETRIEVAL`, `OPENAI_EMBEDDING
 
 ### Supabase
 
-1. Create a project at supabase.com.
+1. Create a project at supabase.com. Under **Data access**, keep **Enable Data API** on, turn **Grant API access to new tables automatically** off, and turn **Enable RLS on new tables automatically** on.
 2. Apply the migrations in `supabase/migrations/` in filename order – either `supabase link --project-ref <ref> && supabase db push`, or paste each file into the SQL editor.
 3. In **Authentication → URL Configuration**, set the Site URL and add `https://<your-domain>/auth/callback` (and `http://localhost:3000/auth/callback`) as redirect URLs.
 4. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`.

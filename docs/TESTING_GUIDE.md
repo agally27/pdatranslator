@@ -31,9 +31,31 @@ All tests run with no credentials; `tests/setup.ts` clears every relevant enviro
 | Job | Steps |
 | --- | --- |
 | Lint, typecheck, test and build | `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` |
+| Database security | applies the migrations to PostgreSQL 16 + pgvector and runs `supabase/tests/` twice (Supabase automatic API grants on and off) |
 | End-to-end (demo mode) | builds, starts the server on port 3100, runs `npm run test:e2e`; on failure uploads screenshots and the server log as the `e2e-failure` artifact |
 
 CI needs no secrets: everything runs in demo mode. To block merging on red CI, enable branch protection on `main` (Settings → Branches) and require both jobs.
+
+## Database security tests
+
+`supabase/tests/` runs the real migrations on PostgreSQL and checks, with two users and the anonymous role:
+
+- every personal table is invisible to `anon`, and to other signed-in users;
+- users cannot update, delete, or insert rows owned by someone else, or move a row to another owner;
+- rows cannot reference another user's child profile, translation or conversation;
+- length and enumeration constraints hold for direct API writes;
+- the knowledge base is readable (published rows only) but never writable through the API;
+- deleting a child profile unlinks history; deleting the auth user removes everything they own;
+- all of the above with Supabase's "Grant API access to new tables automatically" both on and off.
+
+`00_supabase_shim.sql` provides the small part of Supabase the migrations need (`anon`/`authenticated` roles, `auth.users`, `auth.uid()`), so no Supabase project or Docker is required.
+
+```bash
+# needs a PostgreSQL 16+ superuser connection with pgvector available
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm run test:db
+```
+
+Quick local server: `docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 pgvector/pgvector:pg16`.
 
 ## What is covered
 
@@ -109,7 +131,8 @@ Keys are read from the environment or from `.env.local`. A live run makes about 
 
 ## Not covered by automated tests
 
-- The Supabase data client and RLS policies against a real database (policies are checked statically; `SupabaseDataClient` is covered only for row mapping).
+- The Supabase data client against a real Supabase project (`SupabaseDataClient` is covered only for row mapping). The schema, grants and RLS policies themselves are tested on real PostgreSQL – see "Database security tests".
+- Supabase Auth itself (sign-up, email confirmation, password reset).
 - Real Anthropic/OpenAI responses and real transcription.
 - Real microphones on real devices, particularly iOS Safari.
 - Screen-reader behaviour (the markup follows accessible patterns but has not been audited with assistive technology).
