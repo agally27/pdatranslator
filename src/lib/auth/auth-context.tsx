@@ -68,13 +68,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const supabase = getBrowserSupabase();
     let active = true;
+    // Supabase emits auth events for the same user all the time (INITIAL_SESSION,
+    // SIGNED_IN when the tab regains focus, TOKEN_REFRESHED). Keep the existing
+    // user object unless the person actually changed, so the app does not reload.
+    const applyUser = (next: { id: string; email?: string | null } | null | undefined) => {
+      setUser((previous) => {
+        if (!next) return null;
+        const email = next.email ?? "";
+        return previous && previous.id === next.id && previous.email === email ? previous : { id: next.id, email, isDemo: false };
+      });
+    };
     supabase.auth.getUser().then(({ data }) => {
       if (!active) return;
-      setUser(data.user ? { id: data.user.id, email: data.user.email ?? "", isDemo: false } : null);
+      applyUser(data.user);
       setLoading(false);
     });
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ? { id: session.user.id, email: session.user.email ?? "", isDemo: false } : null);
+      applyUser(session?.user);
     });
     return () => {
       active = false;
