@@ -149,6 +149,17 @@ describe("database security (static checks on the migrations)", () => {
     for (const table of PERSONAL) expect(sql, table).toMatch(new RegExp(`create table public\\.${table} \\([\\s\\S]*?references auth\\.users \\(id\\) on delete cascade`));
     expect([...sql.matchAll(/create policy "[^"]+" on public\.knowledge_articles\s+for (\w+)/g)].map((m) => m[1])).toEqual(["select"]);
   });
+  it("grants table access explicitly, so it does not depend on Supabase's automatic grants", () => {
+    const grants = sql.slice(sql.indexOf("-- PDA Companion – explicit Data API grants"));
+    expect(grants).toMatch(/revoke all on table[\s\S]*?from anon;/);
+    const personal = grants.match(/grant select, insert, update, delete on table([\s\S]*?)to authenticated;/);
+    expect(personal, "authenticated grant").not.toBeNull();
+    for (const table of PERSONAL) expect(personal![1], table).toContain(`public.${table}`);
+    const revokedFromAnon = grants.match(/revoke all on table([\s\S]*?)from anon;/)![1];
+    for (const table of PERSONAL) expect(revokedFromAnon, table).toContain(`public.${table}`);
+    expect(grants).toMatch(/grant select on table public\.knowledge_articles to anon, authenticated;/);
+    expect(grants).not.toMatch(/grant (all|insert|update|delete)[^;]*knowledge_articles/);
+  });
   it("defaults profile sharing to off and prevents cross-user references", () => {
     expect(sql).toMatch(/share_profile_with_ai boolean not null default false/);
     expect(sql).toMatch(/create trigger translations_same_owner/);

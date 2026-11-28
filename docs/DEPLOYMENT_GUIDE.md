@@ -4,7 +4,7 @@ Nothing in this repository deploys itself. Follow these steps when you are ready
 
 ## 1. Supabase
 
-See ENVIRONMENT_SETUP.md → "Supabase step by step": create the project, apply the three migrations, configure auth redirect URLs.
+See ENVIRONMENT_SETUP.md → "Supabase step by step": create the project, apply the migrations in `supabase/migrations/`, configure auth redirect URLs.
 
 ## 2. Vercel
 

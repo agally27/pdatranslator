@@ -50,5 +50,5 @@ These are outside what could be completed without credentials or human review.
 - Installable PWA; passkeys and multi-factor authentication.
 - Nonce-based CSP.
 - Retention schedules and an audit log for data access.
-- Supabase integration tests in CI against a local stack (`supabase start`), including RLS tests with two users.
+- End-to-end tests against a local Supabase stack (`supabase start`) covering Auth and the app's Supabase data client (schema, grants and RLS are already tested on PostgreSQL in CI).
 - Playwright tests in CI across browsers.

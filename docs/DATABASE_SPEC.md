@@ -7,6 +7,7 @@ PostgreSQL on Supabase. Migrations live in `supabase/migrations/` and are applie
 | `20261110000001_initial_schema.sql` | Tables, constraints, indexes, `updated_at` triggers, new-user trigger |
 | `20261110000002_row_level_security.sql` | RLS on every table, owner-only policies, cross-ownership guard |
 | `20261110000003_knowledge_vector_search.sql` | pgvector column, HNSW index, `match_knowledge_articles()` |
+| `20261110000004_explicit_api_grants.sql` | Explicit table grants for the `anon` and `authenticated` roles |
 
 ## Tables
 
@@ -55,6 +56,15 @@ RLS is enabled on every table.
 - **`knowledge_articles`:** one select policy for published and placeholder rows. There are no write policies; only the service role (seeding script) can write.
 - **Cross-ownership guard:** `assert_same_owner()` triggers reject any row that references a child profile, translation or conversation belonging to a different user. RLS alone would not stop a user pointing their own row at someone else's id.
 - Functions use `set search_path = ''`; trigger functions are not executable by API roles.
+
+## API grants
+
+Table privileges are granted explicitly (migration 4) rather than relying on Supabase's "Grant API access to new tables automatically" project setting, so the schema works whether that setting is on or off:
+
+- `anon` – `select` on `knowledge_articles` only; all privileges on personal tables are revoked.
+- `authenticated` – `select, insert, update, delete` on personal tables (RLS limits these to the user's own rows) and `select` on `knowledge_articles`.
+
+Grants decide which tables a role can touch at all; RLS decides which rows. Both must allow an operation.
 
 A test (`tests/unit/specialist-security.test.ts`) statically checks that every required table exists, has RLS enabled, has exactly the four owner-only policies, and cascades from `auth.users`.
 

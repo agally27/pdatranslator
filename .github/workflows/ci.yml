@@ -41,6 +41,30 @@ jobs:
       - name: Production build
         run: npm run build
 
+  database:
+    name: Database security (migrations, grants, RLS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run migrations and security tests (automatic grants on and off)
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: scripts/test-db.sh
+
   e2e:
     name: End-to-end (demo mode)
     runs-on: ubuntu-latest

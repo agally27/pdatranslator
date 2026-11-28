@@ -77,14 +77,19 @@ AI_MODEL=gpt-4o
 
 ## Supabase step by step
 
-1. Create a project and note the URL, anon key and service-role key (**Project Settings → API**).
+1. Create a project. Under **Data access** choose:
+   - **Enable Data API** – on (the app reads and writes through it).
+   - **Grant API access to new tables automatically** – off, as Supabase recommends. The migrations grant exactly what the app needs.
+   - **Enable RLS on new tables automatically** – on, as a safety net (the migrations also enable RLS on every table).
+
+   Note the URL, anon key and service-role key (**Project Settings → API**).
 2. Apply migrations:
    ```bash
    npx supabase login
    npx supabase link --project-ref <project-ref>
    npx supabase db push
    ```
-   or run the three files in `supabase/migrations/` in order in the SQL editor.
+   or run the four files in `supabase/migrations/` in order in the SQL editor.
 3. **Authentication → URL Configuration:** set the Site URL; add `http://localhost:3000/auth/callback` and `https://<domain>/auth/callback` to Redirect URLs.
 4. **Authentication → Providers → Email:** keep "Confirm email" on for production.
 5. Optional – semantic search:
