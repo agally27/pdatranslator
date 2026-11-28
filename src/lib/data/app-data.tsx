@@ -86,19 +86,24 @@ export function AppDataProvider({ children, fallback, errorFallback }: { childre
       .catch(() => setConfig(null));
   }, []);
 
+  // Reload only when the signed-in person changes, not when the auth library
+  // hands us a new object for the same user.
+  const userId = user?.id ?? null;
+  const isDemoUser = user?.isDemo ?? false;
+
   React.useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     let active = true;
     setState({ status: "loading" });
     (async () => {
       try {
         let client: DataClient;
-        if (user.isDemo) {
-          const local = new LocalDataClient(user.id, window.localStorage, DEMO_USER.displayName);
+        if (isDemoUser) {
+          const local = new LocalDataClient(userId, window.localStorage, DEMO_USER.displayName);
           await seedDemoData(local);
           client = local;
         } else {
-          client = new SupabaseDataClient(getBrowserSupabase(), user.id);
+          client = new SupabaseDataClient(getBrowserSupabase(), userId);
         }
         const [profile, settings, kids, preferences, translations, feedback, saved, conversations] = await Promise.all([
           client.getProfile(), client.getSettings(), client.listChildProfiles(), client.listPreferences(),
@@ -112,7 +117,7 @@ export function AppDataProvider({ children, fallback, errorFallback }: { childre
     return () => {
       active = false;
     };
-  }, [user, attempt]);
+  }, [userId, isDemoUser, attempt]);
 
   const patch = React.useCallback((fn: (data: AppState) => AppState) => {
     setState((current) => (current.status === "ready" ? { ...current, data: fn(current.data) } : current));
