@@ -57,13 +57,15 @@ export class VectorRetriever implements KnowledgeRetriever {
       if (!embeddingResponse.ok) throw new Error(`embedding ${embeddingResponse.status}`);
       const embedding = ((await embeddingResponse.json()) as { data: { embedding: number[] }[] }).data[0].embedding;
 
-      // knowledge_articles is readable with the anon key (published rows only).
+      // knowledge_articles is readable by the anon role (published rows only).
+      // Only the `apikey` header is sent: Supabase's publishable keys (sb_publishable_…)
+      // are not JWTs and must not be sent as a Bearer token. Legacy anon JWT keys
+      // also work with `apikey` alone.
       const rpc = await this.fetchImpl(`${publicConfig.supabaseUrl}/rest/v1/rpc/match_knowledge_articles`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           apikey: publicConfig.supabaseAnonKey!,
-          Authorization: `Bearer ${publicConfig.supabaseAnonKey}`,
         },
         body: JSON.stringify({ query_embedding: embedding, match_count: limit }),
       });
