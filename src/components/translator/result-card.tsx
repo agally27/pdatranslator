@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/misc";
 import { CHECK_LABELS } from "@/lib/ai/translation/heuristics";
-import { FEEDBACK_LABELS, FEEDBACK_TYPES, REFINE_ACTIONS, REFINE_LABELS, STYLE_META, type FeedbackType, type RefineAction, type TranslationAlternative, type ValidationChecks } from "@/lib/types";
+import { FEEDBACK_LABELS, FEEDBACK_TYPES, REFINE_ACTIONS, REFINE_LABELS, STYLE_META, type DraftAlternative, type FeedbackType, type RefineAction, type TranslationAlternative, type ValidationChecks } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { STYLE_VISUAL } from "./styles";
 
@@ -119,6 +119,32 @@ export function ResultCard({ alternative, saved, feedback, busyAction, onCopy, o
           </DropdownMenuContent>
         </DropdownMenu>
       </footer>
+    </article>
+  );
+}
+
+/** An alternative shown while the validation step is still running. No actions until it has been checked. */
+export function DraftCard({ alternative, status }: { alternative: DraftAlternative; status: "checking" | "rewriting" }) {
+  const visual = STYLE_VISUAL[alternative.style];
+  const meta = STYLE_META[alternative.style];
+  const Icon = visual.icon;
+  return (
+    <article
+      aria-label={`${meta.label} alternative, ${status === "checking" ? "being checked" : "being rewritten"}`}
+      aria-busy="true"
+      className={cn("animate-fade-up rounded-(--radius-card) border border-l-4 border-ink-100 bg-white/70 p-5 shadow-(--shadow-soft)", visual.border)}
+    >
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium", visual.chip)}>
+          <Icon className="size-4" aria-hidden /> {meta.label}
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-500">
+          <Spinner className="size-3.5" label={status === "checking" ? "Checking" : "Rewriting"} />
+          {status === "checking" ? "Checking…" : "Rewriting…"}
+        </span>
+      </header>
+      <p className={cn("mt-4 font-display text-xl leading-snug text-ink-900", status === "rewriting" && "text-ink-500 line-through decoration-ink-300")}>{alternative.text}</p>
+      <p className="mt-3 text-sm leading-relaxed text-ink-500">{alternative.explanation}</p>
     </article>
   );
 }

@@ -13,19 +13,25 @@ import { Label, Textarea } from "@/components/ui/input";
 import { DemoBadge, PageHeader, Skeleton } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
-import { errorMessage, postJson } from "@/lib/api-client";
+import { errorMessage, postJson, postNdjson } from "@/lib/api-client";
 import { useAppData } from "@/lib/data/app-data";
-import { REFINE_LABELS, type FeedbackType, type InputMethod, type RefineAction, type TranslationAlternative, type TranslationResult } from "@/lib/types";
+import { REFINE_LABELS, type FeedbackType, type InputMethod, type RefineAction, type TranslationAlternative, type TranslationProgress, type TranslationResult } from "@/lib/types";
 import { DemandAnalysisCard } from "./demand-analysis";
-import { ResultCard } from "./result-card";
+import { DraftCard, ResultCard } from "./result-card";
 import { VoiceRecorder } from "./voice-recorder";
 
-const STAGES = [
-  "Understanding what you want to communicate…",
-  "Looking for sources of pressure in the wording…",
-  "Writing six different ways to say it…",
-  "Checking each alternative…",
-];
+type Progress = {
+  analysis?: Extract<TranslationProgress, { stage: "analysis" }>;
+  draft?: Extract<TranslationProgress, { stage: "draft" }>;
+};
+
+function progressLabel(progress: Progress): string {
+  if (!progress.analysis) return "Understanding what you want to say and looking for pressure in the wording…";
+  if (!progress.draft) return "Writing six different ways to say it…";
+  const rewriting = progress.draft.rewriting.length;
+  if (rewriting > 0) return `Rewriting ${rewriting === 1 ? "one alternative" : `${rewriting} alternatives`} that didn’t pass the checks…`;
+  return "Checking each alternative…";
+}
 
 const EXAMPLES = ["Put your shoes on now, we’re going to be late!", "Can you turn the tablet off, please?", "You need to brush your teeth before bed."];
 
@@ -42,7 +48,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export function Translator() {
-  const { selectedChild, settings, aiContext, translations, saved, feedback, actions, config } = useAppData();
+  const { selectedChild, settings, aiContext, translations, saved, feedback, actions } = useAppData();
   const toast = useToast();
   const router = useRouter();
   const params = useSearchParams();
@@ -54,7 +60,7 @@ export function Translator() {
   const [hasTranscript, setHasTranscript] = React.useState(false);
 
   const [loading, setLoading] = React.useState(false);
-  const [stage, setStage] = React.useState(0);
+  const [progress, setProgress] = React.useState<Progress>({});
   const [error, setError] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<TranslationResult | null>(null);
   const [recordId, setRecordId] = React.useState<string | null>(null);
@@ -92,12 +98,6 @@ export function Translator() {
     router.replace("/translator", { scroll: false });
   }, [reopenId, reuseText, translations, params, router]);
 
-  React.useEffect(() => {
-    if (!loading) return;
-    const timer = window.setInterval(() => setStage((s) => Math.min(s + 1, STAGES.length - 1)), config?.ai.live ? 4500 : 500);
-    return () => window.clearInterval(timer);
-  }, [loading, config?.ai.live]);
-
   React.useEffect(() => () => abortRef.current?.abort(), []);
 
   const effectiveText = method === "situation" && !text.trim() ? situation.trim() : text.trim();
@@ -109,29 +109,46 @@ export function Translator() {
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
-    setStage(0);
+    setProgress({});
     setError(null);
     const inputMethod: InputMethod = method === "voice" || (method === "text" && hasTranscript) ? "voice" : method;
     const sentSituation = method === "situation" && text.trim() ? situation.trim() : method === "situation" ? "" : situation.trim();
     try {
-      const { result: next } = await postJson<{ result: TranslationResult }>(
+      let next: TranslationResult | null = null;
+      let scrolled = false;
+      await postNdjson(
         "/api/translate",
         { text: effectiveText, situation: sentSituation, inputMethod, childContext: aiContext.childContext, preferences: aiContext.preferences, variant: nextVariant },
+        (event) => {
+          if (abortRef.current !== controller) return;
+          if (event.type === "progress") {
+            const update = event as unknown as TranslationProgress;
+            setProgress((current) => (update.stage === "analysis" ? { ...current, analysis: update } : { ...current, draft: update }));
+            if (!scrolled) {
+              scrolled = true;
+              window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+            }
+          } else if (event.type === "result") {
+            next = event.result as TranslationResult;
+          }
+        },
         controller.signal,
       );
-      setResult(next);
+      if (!next) throw new Error("The translation ended without a result.");
+      const finished: TranslationResult = next;
+      setResult(finished);
       setVariant(nextVariant);
       setRecordId(null);
       setRecordChildId(selectedChild?.id ?? null);
       if (settings.saveHistory) {
         try {
-          const record = await actions.createTranslation({ childProfileId: selectedChild?.id ?? null, original: next.original, situation: next.situation, inputMethod, result: next });
+          const record = await actions.createTranslation({ childProfileId: selectedChild?.id ?? null, original: finished.original, situation: finished.situation, inputMethod, result: finished });
           setRecordId(record.id);
         } catch {
           toast("Translated, but it couldn’t be saved to your history.", "error");
         }
       }
-      window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+      if (!scrolled) window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       setError(errorMessage(err));
@@ -331,13 +348,29 @@ export function Translator() {
 
       <div ref={resultsRef} className="scroll-mt-20 space-y-4" aria-live="polite">
         {loading ? (
-          <Card>
-            <CardContent className="space-y-4" role="status">
-              <p className="flex items-center gap-2.5 font-medium text-sage-800"><Sparkles className="size-4 animate-pulse-soft" aria-hidden /> {STAGES[stage]}</p>
-              <Skeleton className="h-24" />
+          <>
+            <p className="flex items-center gap-2.5 rounded-2xl bg-sage-50 px-4 py-3 font-medium text-sage-800" role="status">
+              <Sparkles className="size-4 shrink-0 animate-pulse-soft" aria-hidden /> {progressLabel(progress)}
+            </p>
+            {progress.analysis ? (
+              <DemandAnalysisCard result={{ original: effectiveText, intent: progress.analysis.intent, demandAnalysis: progress.analysis.demandAnalysis }} />
+            ) : (
+              <Card><CardContent><Skeleton className="h-24" /></CardContent></Card>
+            )}
+            {progress.draft ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                {progress.draft.alternatives.map((alternative) => (
+                  <DraftCard
+                    key={alternative.style}
+                    alternative={alternative}
+                    status={progress.draft!.rewriting.includes(alternative.style) ? "rewriting" : "checking"}
+                  />
+                ))}
+              </div>
+            ) : (
               <div className="grid gap-4 md:grid-cols-2"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
-            </CardContent>
-          </Card>
+            )}
+          </>
         ) : null}
 
         {error && !loading ? (

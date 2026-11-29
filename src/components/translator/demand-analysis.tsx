@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { DEMAND_LABELS, type TranslationResult } from "@/lib/types";
 import { LEVEL_VISUAL } from "./styles";
 
-export function DemandAnalysisCard({ result }: { result: TranslationResult }) {
+export function DemandAnalysisCard({ result }: { result: Pick<TranslationResult, "original" | "intent" | "demandAnalysis"> }) {
   const { demandAnalysis, intent } = result;
   const level = LEVEL_VISUAL[demandAnalysis.level];
   return (
