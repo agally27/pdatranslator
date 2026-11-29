@@ -54,7 +54,7 @@ export function serverConfig() {
     timeoutMs: Number(env("AI_TIMEOUT_MS") ?? 45000),
     anthropicApiKey: env("ANTHROPIC_API_KEY"),
     openaiApiKey: env("OPENAI_API_KEY"),
-    transcriptionModel: env("OPENAI_TRANSCRIPTION_MODEL") ?? "gpt-4o-mini-transcribe",
+    transcriptionModel: env("OPENAI_TRANSCRIPTION_MODEL") ?? "gpt-transcribe",
     embeddingModel: env("OPENAI_EMBEDDING_MODEL") ?? "text-embedding-3-small",
     knowledgeRetrieval: (env("KNOWLEDGE_RETRIEVAL") ?? "keyword") as "keyword" | "vector",
     supabaseServiceRoleKey: env("SUPABASE_SERVICE_ROLE_KEY"),

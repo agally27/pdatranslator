@@ -45,11 +45,7 @@ export class OpenAITranscriptionProvider implements TranscriptionProvider {
     const started = Date.now();
     const doFetch = this.options.fetchImpl ?? fetch;
     try {
-      const form = new FormData();
-      form.append("file", audio, filename);
-      form.append("model", this.options.model);
-      form.append("response_format", "json");
-      form.append("language", "en");
+      const form = buildTranscriptionForm(audio, filename, this.options.model);
       const response = await withTimeout(
         (signal) =>
           doFetch(`${this.options.baseUrl ?? "https://api.openai.com/v1"}/audio/transcriptions`, {
@@ -71,6 +67,31 @@ export class OpenAITranscriptionProvider implements TranscriptionProvider {
       throw mapped;
     }
   }
+}
+
+/**
+ * Models retired by OpenAI on 26 February 2027. They take a single `language`
+ * hint and accept `response_format`.
+ */
+const LEGACY_TRANSCRIPTION_MODELS = /^(whisper-1|gpt-4o(-mini)?-transcribe)/;
+
+/**
+ * Builds the multipart body for /v1/audio/transcriptions.
+ * `gpt-transcribe` and newer models take a `languages[]` list instead of the
+ * singular `language` field (sending both is not allowed) and return JSON by
+ * default, so `response_format` is only sent to the legacy models.
+ */
+export function buildTranscriptionForm(audio: Blob, filename: string, model: string): FormData {
+  const form = new FormData();
+  form.append("file", audio, filename);
+  form.append("model", model);
+  if (LEGACY_TRANSCRIPTION_MODELS.test(model)) {
+    form.append("response_format", "json");
+    form.append("language", "en");
+  } else {
+    form.append("languages[]", "en");
+  }
+  return form;
 }
 
 export function getTranscriptionProvider(): TranscriptionProvider {

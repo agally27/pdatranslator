@@ -53,7 +53,7 @@ Copy `.env.example` to `.env.local` and fill in what you need. Everything is opt
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Enables Claude for translations and the specialist |
 | `OPENAI_API_KEY` | Enables voice transcription; also an alternative AI provider |
-| `OPENAI_TRANSCRIPTION_MODEL` | Transcription model (default `gpt-4o-mini-transcribe`) |
+| `OPENAI_TRANSCRIPTION_MODEL` | Transcription model (default `gpt-transcribe`) |
 | `AI_PROVIDER` | `anthropic`, `openai` or `mock`. Blank = auto (Anthropic → OpenAI → mock) |
 | `AI_MODEL` | Model override (defaults: `claude-opus-5-5`, `gpt-4o`) |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |

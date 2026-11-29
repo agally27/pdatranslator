@@ -133,7 +133,7 @@ One specialist turn. Stateless; the client stores messages.
 
 `multipart/form-data` with one file field, `audio`. Accepted types: webm, mp4/m4a, mpeg, ogg, wav, aac. Maximum 10 MB.
 
-**200** `{ "text": "…", "isDemo": false, "provider": "openai", "model": "gpt-4o-mini-transcribe" }`
+**200** `{ "text": "…", "isDemo": false, "provider": "openai", "model": "gpt-transcribe" }`
 
 Without `OPENAI_API_KEY` the audio is discarded unread and a fixed example sentence is returned with `"isDemo": true`. Audio is held in memory for the request only and never written to disk, storage or logs.
 

@@ -197,10 +197,15 @@ describe("other routes in demo mode", () => {
     const form = new FormData();
     form.append("audio", new Blob(["abc"], { type: "audio/mp4" }), "r");
     const response = await POST(new Request(`${BASE}/api/transcribe`, { method: "POST", body: form }));
-    expect(await response.json()).toMatchObject({ text: "Shoes on please.", isDemo: false, model: "gpt-4o-mini-transcribe" });
+    expect(await response.json()).toMatchObject({ text: "Shoes on please.", isDemo: false, model: "gpt-transcribe" });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.openai.com/v1/audio/transcriptions");
-    expect(((init.body as FormData).get("file") as File).name).toBe("recording.mp4");
+    const sent = init.body as FormData;
+    expect((sent.get("file") as File).name).toBe("recording.mp4");
+    expect(sent.get("model")).toBe("gpt-transcribe");
+    expect(sent.getAll("languages[]")).toEqual(["en"]);
+    expect(sent.has("language")).toBe(false);
+    expect(sent.has("response_format")).toBe(false);
   });
 
   it("searches the knowledge base", async () => {
