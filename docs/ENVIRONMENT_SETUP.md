@@ -19,7 +19,7 @@ Copy `.env.example` to `.env.local` for local development. In Vercel, add the sa
 
 | Name | Default | Description |
 | --- | --- | --- |
-| `OPENAI_TRANSCRIPTION_MODEL` | `gpt-4o-mini-transcribe` | For example `gpt-4o-transcribe` or `whisper-1` |
+| `OPENAI_TRANSCRIPTION_MODEL` | `gpt-transcribe` | OpenAI's current transcription model (about $0.0045 per minute at the time of writing). The older `gpt-4o-mini-transcribe`, `gpt-4o-transcribe` and `whisper-1` still work but are retired by OpenAI on 26 February 2027 |
 
 ### Knowledge retrieval
 
