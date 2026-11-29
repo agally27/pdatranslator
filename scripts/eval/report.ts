@@ -1,9 +1,11 @@
 import { STYLE_META, type StyleId } from "../../src/lib/types";
-import type { EvaluationReport } from "./run";
+import { PRICES_CHECKED } from "./prices";
+import type { ComparisonReport, EvaluationReport } from "./run";
 import { CHECK_DESCRIPTIONS, HARD_CHECKS, SOFT_CHECKS } from "./score";
 
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+const usd = (value: number | null) => (value === null ? "unknown (demo engine or unpriced model)" : `$${value.toFixed(value < 0.1 ? 4 : 3)}`);
 
 /** Markdown summary for the owner. */
 export function renderSummary(report: EvaluationReport): string {
@@ -15,7 +17,10 @@ export function renderSummary(report: EvaluationReport): string {
   lines.push(`- **Run:** ${report.startedAt} → ${report.finishedAt}`);
   lines.push(`- **Scenarios:** ${s.total} (completed ${s.completed}, errors ${s.errors})`);
   lines.push(`- **Passed all hard checks:** ${s.passed} of ${s.completed} (${pct(s.completed ? s.passed / s.completed : 0)})`);
-  lines.push(`- **Latency per translation:** median ${secs(s.latencyMs.p50)}, 90th percentile ${secs(s.latencyMs.p90)}, slowest ${secs(s.latencyMs.max)}`);
+  lines.push(`- **First result on screen (demand analysis):** median ${secs(s.firstResultMs.p50)}, slowest 1 in 10 ${secs(s.firstResultMs.p90)}`);
+  lines.push(`- **Six alternatives on screen:** median ${secs(s.alternativesShownMs.p50)}, slowest 1 in 10 ${secs(s.alternativesShownMs.p90)}`);
+  lines.push(`- **Fully finished and checked:** median ${secs(s.latencyMs.p50)}, slowest 1 in 10 ${secs(s.latencyMs.p90)}, slowest ${secs(s.latencyMs.max)}`);
+  lines.push(`- **Estimated cost per translation:** ${usd(s.costPerTranslationUsd)}${s.costPerTranslationUsd === null ? "" : ` (prices checked ${PRICES_CHECKED})`}`);
   lines.push(`- **AI calls:** ${s.aiCallsTotal} (${s.completed ? (s.aiCallsTotal / s.total).toFixed(1) : 0} per scenario), regenerated alternatives: ${s.regenerationsTotal}`);
   lines.push(`- **Tokens:** ${s.inputTokensTotal.toLocaleString("en-GB")} input, ${s.outputTokensTotal.toLocaleString("en-GB")} output`);
   lines.push("");
@@ -104,4 +109,34 @@ export function renderReviewCsv(report: EvaluationReport): string {
     }
   }
   return `${rows.join("\n")}\n`;
+}
+
+/** Side-by-side comparison of setups that ran on the same scenarios in the same run. */
+export function renderComparison(comparison: ComparisonReport): string {
+  const lines: string[] = [];
+  const v = comparison.variants;
+  lines.push("# Setup comparison");
+  lines.push("");
+  lines.push(`Run started ${comparison.startedAt}. Every scenario ran under each setup, alternating the order, in the same run.`);
+  lines.push("");
+  lines.push(`| | ${v.map((x) => x.label).join(" | ")} |`);
+  lines.push(`| --- | ${v.map(() => "---").join(" | ")} |`);
+  const row = (label: string, pick: (r: EvaluationReport) => string) => lines.push(`| ${label} | ${v.map((x) => pick(x.report)).join(" | ")} |`);
+  row("Model", (r) => r.model);
+  row("Passed all hard checks", (r) => `${r.summary.passed} / ${r.summary.completed}${r.summary.errors ? ` (${r.summary.errors} errors)` : ""}`);
+  row("First result on screen, median", (r) => secs(r.summary.firstResultMs.p50));
+  row("First result on screen, slowest 1 in 10", (r) => secs(r.summary.firstResultMs.p90));
+  row("Alternatives on screen, median", (r) => secs(r.summary.alternativesShownMs.p50));
+  row("Fully finished, median", (r) => secs(r.summary.latencyMs.p50));
+  row("Fully finished, slowest 1 in 10", (r) => secs(r.summary.latencyMs.p90));
+  row("Estimated cost per translation", (r) => usd(r.summary.costPerTranslationUsd));
+  row("Alternatives rewritten", (r) => String(r.summary.regenerationsTotal));
+  row("AI calls", (r) => String(r.summary.aiCallsTotal));
+  lines.push("");
+  lines.push("## Notes");
+  lines.push("");
+  lines.push("- A small sample is indicative only. Differences of a second or two can be normal variation; run the same comparison again before deciding.");
+  lines.push("- Passing the automated checks is not the same as wording being good. Compare the `review.csv` files for each setup side by side before switching.");
+  lines.push(`- Costs are estimates from token counts and Anthropic's published prices (checked ${PRICES_CHECKED}).`);
+  return `${lines.join("\n")}\n`;
 }

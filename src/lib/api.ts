@@ -84,6 +84,42 @@ const AI_STATUS: Record<AIError["code"], number> = {
   not_configured: 503, timeout: 504, rate_limited: 503, auth: 502, refused: 422, invalid_response: 502, provider_error: 502,
 };
 
+/** Maps any error to a safe, user-facing { status, code, message }. Never exposes upstream detail. */
+export function describeError(err: unknown): { status: number; code: string; message: string } {
+  if (err instanceof ApiError) return { status: err.status, code: err.code, message: err.message };
+  if (err instanceof AIError) return { status: AI_STATUS[err.code], code: `ai_${err.code}`, message: AI_ERROR_MESSAGES[err.code] };
+  return { status: 500, code: "server_error", message: "Something went wrong on our side. Please try again." };
+}
+
+/**
+ * Streams newline-delimited JSON events. `run` sends events as work progresses;
+ * an error after the stream has started is sent as a final `{ type: "error" }` event.
+ */
+export function ndjsonStream(name: string, run: (send: (event: Record<string, unknown>) => void) => Promise<void>): Response {
+  const encoder = new TextEncoder();
+  const started = Date.now();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: Record<string, unknown>) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      try {
+        await run(send);
+        logger.info("api.request", { route: name, status: 200, streamed: true, durationMs: Date.now() - started });
+      } catch (err) {
+        const described = describeError(err);
+        if (err instanceof AIError) logger.warn("api.ai_error", { route: name, code: err.code, streamed: true, durationMs: Date.now() - started });
+        else if (!(err instanceof ApiError)) logger.error("api.unhandled", { route: name, error: errorName(err), streamed: true, durationMs: Date.now() - started });
+        send({ type: "error", error: { code: described.code, message: described.message } });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" },
+  });
+}
+
 /** Wraps a route handler with uniform error handling and privacy-safe logging. */
 export function withApi(name: string, handler: (request: Request) => Promise<Response>) {
   return async (request: Request): Promise<Response> => {
@@ -97,12 +133,10 @@ export function withApi(name: string, handler: (request: Request) => Promise<Res
         logger.info("api.request", { route: name, status: err.status, code: err.code, durationMs: Date.now() - started });
         return jsonError(err.status, err.code, err.message, err.headers);
       }
-      if (err instanceof AIError) {
-        logger.warn("api.ai_error", { route: name, code: err.code, durationMs: Date.now() - started });
-        return jsonError(AI_STATUS[err.code], `ai_${err.code}`, AI_ERROR_MESSAGES[err.code]);
-      }
-      logger.error("api.unhandled", { route: name, error: errorName(err), durationMs: Date.now() - started });
-      return jsonError(500, "server_error", "Something went wrong on our side. Please try again.");
+      const described = describeError(err);
+      if (err instanceof AIError) logger.warn("api.ai_error", { route: name, code: err.code, durationMs: Date.now() - started });
+      else logger.error("api.unhandled", { route: name, error: errorName(err), durationMs: Date.now() - started });
+      return jsonError(described.status, described.code, described.message);
     }
   };
 }

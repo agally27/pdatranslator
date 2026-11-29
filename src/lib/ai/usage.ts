@@ -7,6 +7,8 @@ export interface UsageEvent {
   durationMs: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** "fast" when Anthropic fast mode served the request. */
+  speed?: string;
   ok: boolean;
   errorCode?: string;
 }

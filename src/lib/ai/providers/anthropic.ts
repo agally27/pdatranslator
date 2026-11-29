@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import type { Effort, Speed } from "@/lib/config";
 import { extractJson, parseWithSchema } from "../json";
 import { AIError, type AIProvider, type GenerateObjectRequest } from "../types";
 import { logUsage } from "../usage";
@@ -7,7 +8,9 @@ import { logUsage } from "../usage";
 export interface AnthropicProviderOptions {
   apiKey: string;
   model: string;
-  effort: "low" | "medium" | "high";
+  effort: Effort;
+  /** Fast mode: faster output at a higher price. Falls back to standard speed if fast mode is rate-limited. */
+  speed?: Speed;
   timeoutMs: number;
   /** Injectable for tests. */
   client?: Anthropic;
@@ -26,26 +29,40 @@ export class AnthropicProvider implements AIProvider {
   readonly isLive = true;
   readonly model: string;
   private client: Anthropic;
-  private effort: AnthropicProviderOptions["effort"];
+  private effort: Effort;
+  private speed: Speed;
 
   constructor(options: AnthropicProviderOptions) {
     this.model = options.model;
     this.effort = options.effort;
+    this.speed = options.speed ?? "standard";
     this.client = options.client ?? new Anthropic({ apiKey: options.apiKey, timeout: options.timeoutMs, maxRetries: 2 });
   }
 
   async generateObject<T>(request: GenerateObjectRequest<T>): Promise<T> {
     const started = Date.now();
     try {
-      const response = await this.client.beta.messages.create({
+      const params = {
         model: this.model,
         max_tokens: request.maxTokens ?? 8000,
         system: request.system,
-        messages: [{ role: "user", content: request.prompt }],
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
+        messages: [{ role: "user" as const, content: request.prompt }],
+        // Haiku has no server-side refusal fallback; a refusal is reported as a friendly error instead.
+        ...(supportsServerFallback(this.model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
         output_config: { effort: this.effort, format: zodOutputFormat(request.schema) },
-      });
+      };
+      let response;
+      if (this.speed === "fast") {
+        try {
+          // No SDK retries at fast speed: a 429 means the fast-mode limit, so fall back to standard speed instead.
+          response = await this.client.beta.messages.create({ ...params, speed: "fast" }, { maxRetries: 0 });
+        } catch (err) {
+          if (!(err instanceof Anthropic.RateLimitError)) throw err;
+          response = await this.client.beta.messages.create(params);
+        }
+      } else {
+        response = await this.client.beta.messages.create(params);
+      }
 
       if (response.stop_reason === "refusal") {
         throw new AIError("refused", "The model declined this request.");
@@ -61,6 +78,7 @@ export class AnthropicProvider implements AIProvider {
         provider: this.id, model: response.model, task: request.task, ok: true,
         durationMs: Date.now() - started,
         inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens,
+        speed: response.usage.speed ?? undefined,
       });
       return value;
     } catch (err) {
@@ -69,6 +87,11 @@ export class AnthropicProvider implements AIProvider {
       throw mapped;
     }
   }
+}
+
+/** Server-side refusal fallbacks are not offered for Haiku models. */
+export function supportsServerFallback(model: string): boolean {
+  return !/^claude-haiku/.test(model);
 }
 
 export function mapAnthropicError(err: unknown): AIError {

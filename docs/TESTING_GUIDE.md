@@ -114,6 +114,7 @@ npm run eval -- --yes                       # live run on all 122
 | `--ids <a,b>` | Only these scenario ids |
 | `--concurrency <n>` | Scenarios in parallel (default 2; lower it if you hit rate limits) |
 | `--out <dir>` | Output folder (default `eval-results/<timestamp>-<provider>/`, git-ignored) |
+| `--compare "<settings>"` | Also run another setup on the same scenarios, alternating with the current one in the same run, and write `comparison.md`. Repeatable. Settings: `AI_MODEL`, `AI_EFFORT`, `AI_SPEED`, `AI_ANALYSIS_MODEL`, `AI_ANALYSIS_EFFORT`, `AI_ANALYSIS_SPEED` |
 
 Keys are read from the environment or from `.env.local`. A live run makes about 4 model calls per scenario, more when alternatives are regenerated. Try `--limit 10` first and check the token totals before running all 122.
 
@@ -122,6 +123,16 @@ Keys are read from the environment or from `.env.local`. A live run makes about 
 - `summary.md` – pass rates for every check, results by category and by approach, latency (median, 90th percentile, slowest), AI calls, token totals, and the reasons each failing scenario failed.
 - `review.csv` – one row per alternative, with empty columns for a person to rate how well it keeps the intention, how much less pressure it carries, how natural it sounds, and whether it is safe. Open it in Excel, Google Sheets or Numbers.
 - `report.json` – everything, for further analysis.
+
+**Timing.** Each summary reports three waits: how soon the demand analysis is on screen (the first result), how soon the six alternatives are on screen, and how long until everything is checked – each as the median and the slowest 1 in 10 – plus an estimated cost per translation from token counts and Anthropic's published prices (`scripts/eval/prices.ts`; re-check them).
+
+**Comparing setups for speed.** For example, a faster model with less thinking for the analysis steps, and fast mode, against the current setup:
+
+```bash
+npm run eval -- --limit 10 --compare "AI_ANALYSIS_MODEL=claude-sonnet-5-5,AI_ANALYSIS_EFFORT=low" --compare "AI_SPEED=fast"
+```
+
+That shows the plan and sends nothing; add `--yes` to run it. Every scenario runs under each setup in the same run, alternating the order, so changes in service speed affect them alike. Read `comparison.md`, then compare the `review.csv` files for the setups side by side: a faster setup is only worth switching to if the wording is as good. A sample of 10 is a direction, not a verdict; repeat it before deciding. To switch, set the same variables in Vercel and redeploy.
 
 **Hard and soft checks.** A scenario passes only if every *hard* check passes: six distinct approaches, none repeating the original, all validated by the pipeline, a clean independent demand lint, natural wording, minimal language of 12 words or fewer, no promised outcomes, and safety scenarios recognised. *Soft* checks are reported but don't fail a scenario, because a live model may reasonably label things differently: expected demand types found, demand level at least the expected minimum, no false safety flag, and no regeneration needed.
 

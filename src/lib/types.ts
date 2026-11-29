@@ -276,6 +276,21 @@ export interface TranslationResult {
   };
 }
 
+/** A draft alternative shown while the validation step is still running. */
+export interface DraftAlternative {
+  style: StyleId;
+  text: string;
+  explanation: string;
+}
+
+/**
+ * Progress events emitted while a translation runs, so the interface can show
+ * results as soon as each step finishes. The final TranslationResult follows.
+ */
+export type TranslationProgress =
+  | { stage: "analysis"; intent: TranslationResult["intent"]; demandAnalysis: TranslationResult["demandAnalysis"] }
+  | { stage: "draft"; alternatives: DraftAlternative[]; overallExplanation: string; rewriting: StyleId[] };
+
 export interface TranslationRecord {
   id: string;
   userId: string;

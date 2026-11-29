@@ -6,6 +6,7 @@ import {
   type ConfirmedPreference,
   type StyleId,
   type TranslationAlternative,
+  type TranslationProgress,
   type TranslationResult,
 } from "@/lib/types";
 import { uid } from "@/lib/utils";
@@ -57,7 +58,24 @@ export function orderStyles(preferences: ConfirmedPreference[]): StyleId[] {
  * The full multi-stage translation workflow:
  * intent → demand analysis → (context) → generation → validation → regeneration of failures.
  */
-export async function runTranslationPipeline(provider: AIProvider, request: TranslateRequest): Promise<TranslationResult> {
+export interface PipelineOptions {
+  /** Called as each step finishes, so results can be shown before the whole workflow is done. */
+  onProgress?: (event: TranslationProgress) => void;
+}
+
+function emit(options: PipelineOptions, event: TranslationProgress) {
+  try {
+    options.onProgress?.(event);
+  } catch {
+    /* a progress listener must never break a translation */
+  }
+}
+
+export async function runTranslationPipeline(
+  provider: AIProvider,
+  request: TranslateRequest,
+  options: PipelineOptions = {},
+): Promise<TranslationResult> {
   const started = Date.now();
   const base = { text: request.text, situation: request.situation };
   const childContext = hasAnyContext(request.childContext) ? request.childContext : null;
@@ -65,6 +83,7 @@ export async function runTranslationPipeline(provider: AIProvider, request: Tran
 
   // Stages 1 and 2 are independent, so they run together.
   const [intent, demands] = await Promise.all([analyseIntent(provider, base), detectDemands(provider, base)]);
+  emit(options, { stage: "analysis", intent, demandAnalysis: demands });
 
   // Stage 3 (context) is the assembly of situation, profile and confirmed preferences
   // that is passed into generation and validation below.
@@ -86,6 +105,14 @@ export async function runTranslationPipeline(provider: AIProvider, request: Tran
       current.set(alt.style, alt);
       attempts.set(alt.style, (attempts.get(alt.style) ?? 0) + 1);
     }
+    emit(options, {
+      stage: "draft",
+      alternatives: orderStyles(preferences)
+        .filter((style) => current.has(style))
+        .map((style) => ({ style, text: current.get(style)!.text, explanation: current.get(style)!.explanation })),
+      overallExplanation,
+      rewriting: round === 0 ? [] : [...pending],
+    });
 
     // Stage 5
     const produced = generation.alternatives.filter((alt) => pending.includes(alt.style));

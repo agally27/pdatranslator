@@ -4,8 +4,9 @@ import { TranslateRequestSchema } from "@/lib/ai/schemas/translation.schema";
 import { runTranslationPipeline } from "@/lib/ai/translation/pipeline";
 import { AIError, type AIProvider, type GenerateObjectRequest } from "@/lib/ai/types";
 import { logUsage } from "@/lib/ai/usage";
-import { renderReviewCsv, renderSummary } from "../../scripts/eval/report";
-import { runEvaluation } from "../../scripts/eval/run";
+import { estimateCostUsd } from "../../scripts/eval/prices";
+import { renderComparison, renderReviewCsv, renderSummary } from "../../scripts/eval/report";
+import { runComparison, runEvaluation } from "../../scripts/eval/run";
 import { scoreResult } from "../../scripts/eval/score";
 import { parseArgs, selectScenarios } from "../../scripts/evaluate";
 import { SCENARIOS } from "../quality/scenarios";
@@ -120,5 +121,71 @@ describe("command-line options", () => {
     expect(selectScenarios(SCENARIOS, { ids: ["sleep-01", "play-01"] }).map((s) => s.id)).toEqual(["sleep-01", "play-01"]);
     expect(() => selectScenarios(SCENARIOS, { ids: ["nope"] })).toThrow(/Unknown scenario/);
     expect(() => selectScenarios(SCENARIOS, { categories: ["nope"] })).toThrow(/Unknown category/);
+  });
+});
+
+describe("setup comparison", () => {
+  const fakeLive = (model: string, delayMs: number): AIProvider => {
+    const inner = new MockProvider();
+    return {
+      id: "anthropic", model, isLive: true,
+      async generateObject<T>(request: GenerateObjectRequest<T>): Promise<T> {
+        await new Promise((r) => setTimeout(r, delayMs));
+        logUsage({ provider: "anthropic", model, task: request.task, durationMs: delayMs, ok: true, inputTokens: 1000, outputTokens: 500 });
+        return inner.generateObject(request);
+      },
+    };
+  };
+
+  it("runs both setups on the same scenarios, alternating, and reports timing and cost for each", async () => {
+    const picked = SCENARIOS.slice(0, 4);
+    const order: string[] = [];
+    const comparison = await runComparison(
+      [
+        { label: "Current", provider: fakeLive("claude-opus-5-5", 20) },
+        { label: "Faster", provider: fakeLive("claude-haiku-5-5", 2) },
+      ],
+      picked,
+      { concurrency: 1, onProgress: (label, run) => order.push(`${run.scenario.id}:${label}`) },
+    );
+    // Same scenarios under both setups, with the starting setup alternating per scenario.
+    expect(order.slice(0, 4)).toEqual([`${picked[0].id}:Current`, `${picked[0].id}:Faster`, `${picked[1].id}:Faster`, `${picked[1].id}:Current`]);
+    const [current, faster] = comparison.variants.map((v) => v.report);
+    expect(current.runs.map((r) => r.scenario.id)).toEqual(faster.runs.map((r) => r.scenario.id));
+
+    for (const report of [current, faster]) {
+      expect(report.summary.passed).toBe(4);
+      for (const run of report.runs) {
+        expect(run.analysisMs).not.toBeNull();
+        expect(run.draftMs!).toBeGreaterThanOrEqual(run.analysisMs!);
+        expect(run.durationMs).toBeGreaterThanOrEqual(run.draftMs!);
+      }
+    }
+    expect(faster.summary.firstResultMs.p50).toBeLessThan(current.summary.firstResultMs.p50);
+    // 1,000 input + 500 output tokens per call: Opus $4/$20, Haiku $0.10/$0.50 per million.
+    const perCallOpus = (1000 * 4 + 500 * 20) / 1e6;
+    expect(current.runs[0].costUsd).toBeCloseTo(perCallOpus * current.runs[0].aiCalls, 6);
+    expect(faster.summary.costPerTranslationUsd!).toBeLessThan(current.summary.costPerTranslationUsd!);
+
+    const table = renderComparison(comparison);
+    expect(table).toMatch(/\| \| Current \| Faster \|/);
+    expect(table).toMatch(/First result on screen, median/);
+    expect(table).toMatch(/Estimated cost per translation \| \$0\.\d+ \| \$0\.\d+/);
+  });
+
+  it("parses --compare settings and refuses anything else", () => {
+    expect(parseArgs(["--compare", "AI_ANALYSIS_MODEL=claude-sonnet-5-5, AI_ANALYSIS_EFFORT=low", "--compare", "AI_SPEED=fast"]).compare).toEqual([
+      { AI_ANALYSIS_MODEL: "claude-sonnet-5-5", AI_ANALYSIS_EFFORT: "low" },
+      { AI_SPEED: "fast" },
+    ]);
+    expect(() => parseArgs(["--compare", "ANTHROPIC_API_KEY=sk-other"])).toThrow(/only accepts/);
+    expect(() => parseArgs(["--compare", "AI_MODEL="])).toThrow(/needs a value/);
+  });
+
+  it("estimates cost only for priced models, including fast mode", () => {
+    expect(estimateCostUsd("claude-opus-5-5", "fast", 1_000_000, 0)).toBe(8);
+    expect(estimateCostUsd("claude-opus-5-5", undefined, 1_000_000, 1_000_000)).toBe(24);
+    expect(estimateCostUsd("claude-sonnet-5-5", "standard", 0, 1_000_000)).toBe(10);
+    expect(estimateCostUsd("gpt-4o", undefined, 1, 1)).toBeNull();
   });
 });

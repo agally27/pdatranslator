@@ -100,6 +100,55 @@ describe("POST /api/translate", () => {
   });
 });
 
+describe("POST /api/translate (streamed)", () => {
+  const readLines = async (response: Response) =>
+    (await response.text()).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+
+  it("streams the analysis, then the draft, then the final result", async () => {
+    const { POST } = await load<Route>("@/app/api/translate/route");
+    const response = await POST(post("/api/translate", { text: "Put your shoes on now." }, { accept: "application/x-ndjson" }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/application\/x-ndjson/);
+    const events = await readLines(response);
+    expect(events.map((e) => (e.type === "progress" ? `progress:${e.stage}` : e.type))).toEqual(["progress:analysis", "progress:draft", "result"]);
+    expect((events[2].result as { alternatives: unknown[] }).alternatives).toHaveLength(6);
+  });
+
+  it("validation and auth errors still return a normal status before streaming starts", async () => {
+    const { POST } = await load<Route>("@/app/api/translate/route");
+    const response = await POST(post("/api/translate", { text: "" }, { accept: "application/x-ndjson" }));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toBe("Please enter something to translate.");
+  });
+
+  it("sends a safe error event if the AI fails part-way through", async () => {
+    vi.doMock("@/lib/ai", async (original) => {
+      const actual = await original<typeof import("@/lib/ai")>();
+      const { MockProvider } = await import("@/lib/ai/providers/mock");
+      const mock = new MockProvider();
+      return {
+        ...actual,
+        getAIProvider: () => ({
+          id: "anthropic", model: "m", isLive: true,
+          generateObject: async (req: { task: string }) => {
+            if (req.task === "generate") throw new actual.AIError("timeout", "upstream detail sk-123", true);
+            return mock.generateObject(req as never);
+          },
+        }),
+      };
+    });
+    vi.resetModules();
+    const { POST } = await import("@/app/api/translate/route");
+    const response = await POST(post("/api/translate", { text: "Brush your teeth." }, { accept: "application/x-ndjson" }));
+    const text = await response.text();
+    const events = text.trim().split("\n").map((l) => JSON.parse(l));
+    expect(events[0]).toMatchObject({ type: "progress", stage: "analysis" });
+    expect(events.at(-1)).toEqual({ type: "error", error: { code: "ai_timeout", message: "That took longer than expected. Please try again in a moment." } });
+    expect(text).not.toContain("sk-123");
+    vi.doUnmock("@/lib/ai");
+  });
+});
+
 describe("authentication on API routes (Supabase configured)", () => {
   beforeEach(() => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
