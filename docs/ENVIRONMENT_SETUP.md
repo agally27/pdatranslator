@@ -10,7 +10,11 @@ Copy `.env.example` to `.env.local` for local development. In Vercel, add the sa
 | --- | --- | --- |
 | `AI_PROVIDER` | auto | `anthropic`, `openai` or `mock`. Blank selects Anthropic if its key is set, otherwise OpenAI if its key is set, otherwise the demo engine. Naming a provider whose key is missing falls back to demo and shows a warning banner |
 | `AI_MODEL` | `claude-opus-5-5` / `gpt-4o` | Model ID for the selected provider |
-| `AI_EFFORT` | `medium` | Anthropic only: `low`, `medium` or `high`. Lower is faster and cheaper |
+| `AI_EFFORT` | `medium` | Anthropic only: `low`, `medium`, `high`, `xhigh` or `max`. Lower is faster and cheaper |
+| `AI_SPEED` | `standard` | Anthropic only: `fast` turns on fast mode (faster output, double the price per token; falls back to standard speed if fast mode is rate-limited) |
+| `AI_ANALYSIS_MODEL` | `AI_MODEL` | Model for the analysis and checking steps (intent, demand analysis, validation). Writing, refining and the specialist keep `AI_MODEL` |
+| `AI_ANALYSIS_EFFORT` | `AI_EFFORT` | Effort for the analysis and checking steps |
+| `AI_ANALYSIS_SPEED` | `AI_SPEED` | Speed for the analysis and checking steps |
 | `AI_TIMEOUT_MS` | `45000` | Timeout for each provider call |
 | `ANTHROPIC_API_KEY` | – | Server-only |
 | `OPENAI_API_KEY` | – | Server-only. Enables transcription, embeddings and OpenAI as a provider |
@@ -42,6 +46,8 @@ Copy `.env.example` to `.env.local` for local development. In Vercel, add the sa
 | --- | --- | --- |
 | `RATE_LIMIT_PER_MINUTE` | `20` | Translate/refine requests per user per minute |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+**Speed versus quality.** Before changing any model, effort or speed setting, compare it with the current one using `npm run eval -- --compare "..."` (see TESTING_GUIDE.md), and check quality as well as time. Changing these settings needs a redeploy.
 
 `NEXT_PUBLIC_*` values are inlined at build time: rebuild or redeploy after changing them.
 

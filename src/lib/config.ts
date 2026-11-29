@@ -29,10 +29,24 @@ export const DEFAULT_MODELS: Record<Exclude<AIProviderId, "mock">, string> = {
   openai: "gpt-4o",
 };
 
-export function resolveProviderId(): AIProviderId {
-  const requested = env("AI_PROVIDER")?.toLowerCase();
-  const hasAnthropic = Boolean(env("ANTHROPIC_API_KEY"));
-  const hasOpenAI = Boolean(env("OPENAI_API_KEY"));
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export type Speed = "standard" | "fast";
+const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
+
+/** Model settings for one group of steps in the translation workflow. */
+export interface StageSettings {
+  model: string;
+  effort: Effort;
+  /** Anthropic fast mode: faster output at a higher price. */
+  speed: Speed;
+}
+
+type EnvLookup = (name: string) => string | undefined;
+
+export function resolveProviderId(lookup: EnvLookup = env): AIProviderId {
+  const requested = lookup("AI_PROVIDER")?.toLowerCase();
+  const hasAnthropic = Boolean(lookup("ANTHROPIC_API_KEY"));
+  const hasOpenAI = Boolean(lookup("OPENAI_API_KEY"));
   if (requested === "mock") return "mock";
   if (requested === "anthropic") return hasAnthropic ? "anthropic" : "mock";
   if (requested === "openai") return hasOpenAI ? "openai" : "mock";
@@ -41,19 +55,47 @@ export function resolveProviderId(): AIProviderId {
   return "mock";
 }
 
-export function serverConfig() {
-  const provider = resolveProviderId();
-  const requested = env("AI_PROVIDER")?.toLowerCase();
+function parseEffort(value: string | undefined, fallback: Effort): Effort {
+  return value && (EFFORTS as string[]).includes(value) ? (value as Effort) : fallback;
+}
+
+function parseSpeed(value: string | undefined, fallback: Speed): Speed {
+  return value === "fast" || value === "standard" ? value : fallback;
+}
+
+/**
+ * Server configuration. `overrides` replace environment variables of the same
+ * name – used by the evaluation script to compare settings side by side.
+ */
+export function serverConfig(overrides: Record<string, string> = {}) {
+  const lookup: EnvLookup = (name) => {
+    const value = overrides[name];
+    return value !== undefined && value.trim() !== "" ? value.trim() : env(name);
+  };
+  const provider = resolveProviderId(lookup);
+  const requested = lookup("AI_PROVIDER")?.toLowerCase();
+  const model = provider === "mock" ? "demo-rules-v1" : lookup("AI_MODEL") ?? DEFAULT_MODELS[provider];
+  const effort = parseEffort(lookup("AI_EFFORT"), "medium");
+  const speed = parseSpeed(lookup("AI_SPEED"), "standard");
+  // Writing: generating, refining and the specialist. Analysis: intent, demand analysis and validation.
+  const writing: StageSettings = { model, effort, speed };
+  const analysis: StageSettings = {
+    model: provider === "mock" ? model : lookup("AI_ANALYSIS_MODEL") ?? model,
+    effort: parseEffort(lookup("AI_ANALYSIS_EFFORT"), effort),
+    speed: parseSpeed(lookup("AI_ANALYSIS_SPEED"), speed),
+  };
   return {
     provider,
     /** Set when AI_PROVIDER names a live provider whose key is missing. */
     providerMisconfigured:
       (requested === "anthropic" || requested === "openai") && provider === "mock" ? requested : undefined,
-    model: provider === "mock" ? "demo-rules-v1" : env("AI_MODEL") ?? DEFAULT_MODELS[provider],
-    effort: (env("AI_EFFORT") ?? "medium") as "low" | "medium" | "high",
-    timeoutMs: Number(env("AI_TIMEOUT_MS") ?? 45000),
-    anthropicApiKey: env("ANTHROPIC_API_KEY"),
-    openaiApiKey: env("OPENAI_API_KEY"),
+    model,
+    effort,
+    writing,
+    analysis,
+    timeoutMs: Number(lookup("AI_TIMEOUT_MS") ?? 45000),
+    anthropicApiKey: lookup("ANTHROPIC_API_KEY"),
+    openaiApiKey: lookup("OPENAI_API_KEY"),
     transcriptionModel: env("OPENAI_TRANSCRIPTION_MODEL") ?? "gpt-transcribe",
     embeddingModel: env("OPENAI_EMBEDDING_MODEL") ?? "text-embedding-3-small",
     knowledgeRetrieval: (env("KNOWLEDGE_RETRIEVAL") ?? "keyword") as "keyword" | "vector",
@@ -63,6 +105,14 @@ export function serverConfig() {
   };
 }
 
+/** Human-readable model description, e.g. "claude-opus-5-5 (analysis: claude-sonnet-5-5, low effort)". */
+export function describeModels(writing: StageSettings, analysis: StageSettings): string {
+  const label = (s: StageSettings) => `${s.model}${s.speed === "fast" ? " fast" : ""}`;
+  const base = label(writing);
+  if (label(analysis) === base && analysis.effort === writing.effort) return base;
+  return `${base} (analysis: ${label(analysis)}${analysis.effort !== writing.effort ? `, ${analysis.effort} effort` : ""})`;
+}
+
 /** Non-secret status summary, safe to return to the browser. */
 export function configStatus() {
   const c = serverConfig();
@@ -70,7 +120,7 @@ export function configStatus() {
     dataMode: publicConfig.supabaseConfigured ? ("supabase" as const) : ("demo" as const),
     ai: {
       provider: c.provider,
-      model: c.model,
+      model: describeModels(c.writing, c.analysis),
       live: c.provider !== "mock",
       misconfigured: c.providerMisconfigured ?? null,
     },
